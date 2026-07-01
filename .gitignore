@@ -25,3 +25,6 @@ MDPI_Article_Template/
 *.fdb_latexmk
 *.fls
 *.synctex.gz
+# secrets
+github_deploy_key
+*.key

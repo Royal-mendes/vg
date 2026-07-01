@@ -1,0 +1,27 @@
+# Data & results (large, not tracked)
+data/
+results/
+
+# Python
+__pycache__/
+*.pyc
+*.egg-info/
+.ipynb_checkpoints/
+
+# Original template (paper/Definitions has the working copy)
+MDPI_Article_Template/
+
+# Stray / duplicate dirs (leading slash = root only, keeps paper/Definitions/)
+/Definitions/
+/new-folder/
+
+# LaTeX aux
+*.aux
+*.bbl
+*.blg
+*.log
+*.out
+*.toc
+*.fdb_latexmk
+*.fls
+*.synctex.gz

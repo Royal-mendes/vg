@@ -1,0 +1,12 @@
+torch>=2.1.0
+torchvision
+transformers>=4.45.0
+accelerate>=0.30.0
+qwen-vl-utils>=0.0.2
+Pillow>=9.0.0
+numpy>=1.23
+tqdm
+pycocotools
+supervision>=0.20.0
+requests
+pyyaml

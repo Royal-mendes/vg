@@ -1,0 +1,105 @@
+%=================================================================
+% DeRecG: Decompose-Verify-Rectify Agentic Visual Grounding
+% Target: MDPI Technologies (Special Issue: Advanced Technologies in Computer Vision and Applications)
+% LaTeX support: latex@mdpi.com
+\documentclass[technologies,article,submit,moreauthors]{Definitions/mdpi}
+
+%=================================================================
+% MDPI internal commands
+\firstpage{1}
+\makeatletter
+\setcounter{page}{\@firstpage}
+\makeatother
+\pubvolume{1}
+\issuenum{1}
+\articlenumber{0}
+\pubyear{2026}
+\copyrightyear{2026}
+\datereceived{}
+\daterevised{}
+\dateaccepted{}
+\datepublished{}
+
+%=================================================================
+% Additional packages (MDPI class already loads most)
+\usepackage{multirow}
+\usepackage{booktabs}
+
+%=================================================================
+\Title{DeRecG: A Training-Free Agentic Framework with Decompose--Verify--Rectify Looping for Visual Grounding of Complex Referring Expressions}
+
+% Author ORCID
+\newcommand{\orcidauthorA}{0000-0000-0000-000X}
+
+\Author{Firstname Lastname $^{1}$\orcidA{}}
+
+\AuthorNames{Firstname Lastname}
+
+\address{%
+$^{1}$ \quad Affiliation 1; e-mail@e-mail.com}
+
+\corres{Correspondence: e-mail@e-mail.com}
+
+\abstract{Visual grounding, also known as referring expression comprehension, localizes a target object in an image from a natural language description and underpins numerous vision--language applications. Contemporary feed-forward grounding models predict a bounding box in a single pass, which makes them brittle on complex expressions that stack multiple attributes and spatial relations, as they lack the capacity to decompose, verify, and rectify intermediate decisions. We propose DeRecG, a training-free agentic framework that recasts visual grounding as an iterative Decompose--Verify--Rectify loop. A vision--language model (VLM) first parses the expression into a structured constraint graph comprising a head object, its attributes, and its spatial relations to other referents. An open-vocabulary detector is then invoked as a tool to generate candidate boxes, which are scored by a hybrid verifier: visual attributes are judged by the VLM through targeted yes/no queries, whereas spatial relations are evaluated by deterministic geometric reasoning over box layouts, reducing hallucination while keeping the pipeline efficient. When the top candidate's confidence falls below a threshold, the agent replans by expanding the detection vocabulary, zooming into a region of interest, or relaxing the weakest constraint, and re-verifies. The entire pipeline runs training-free on a single consumer GPU, requiring under 10~GB of memory with a 2B-parameter VLM. Experiments on RefCOCO, RefCOCO+, and RefCOCOg show that DeRecG improves accuracy over single-pass open-vocabulary detection and zero-shot VLM baselines, with the largest gains on long sentences and expressions containing spatial relations. Ablations confirm that each component---decomposition, geometric verification, and rectification---contributes to performance, and that a 2B VLM augmented with the agentic loop approaches the accuracy of a 7B VLM used in a single pass, indicating that structured multi-step reasoning can compensate for model scale.}
+
+\keyword{visual grounding; referring expression comprehension; vision--language model; large language model agent; tool use; open-vocabulary detection}
+
+%=================================================================
+\begin{document}
+
+\input{sections/introduction}
+\input{sections/related}
+\input{sections/method}
+\input{sections/experiments}
+\input{sections/discussion}
+\input{sections/conclusion}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\vspace{6pt}
+
+\authorcontributions{Conceptualization, X.X.; methodology, X.X.; software, X.X.; validation, X.X.; formal analysis, X.X.; investigation, X.X.; data curation, X.X.; writing---original draft preparation, X.X.; writing---review and editing, X.X.; visualization, X.X.; supervision, X.X.; project administration, X.X. All authors have read and agreed to the published version of the manuscript.}
+
+\funding{This research received no external funding.}
+
+\institutionalreview{Not applicable.}
+
+\informedconsent{Not applicable.}
+
+\dataavailability{The RefCOCO, RefCOCO+, and RefCOCOg benchmarks are publicly available. The source code implementing DeRecG will be released upon acceptance to support reproducibility.}
+
+\acknowledgments{The authors acknowledge the open-source communities behind Qwen2-VL and Grounding DINO.}
+
+\conflictsofinterest{The authors declare no conflicts of interest.}
+
+\abbreviations{Abbreviations}{%
+The following abbreviations are used in this manuscript:\\
+
+\noindent
+\begin{tabular}{@{}ll}
+VLM & Vision--Language Model \\
+LLM & Large Language Model \\
+REC & Referring Expression Comprehension \\
+IoU & Intersection over Union \\
+NMS & Non-Maximum Suppression \\
+ROI & Region of Interest \\
+MoE & Mixture-of-Experts \\
+\end{tabular}
+}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\appendixtitles{no}
+\appendixstart
+\appendix
+\section[\appendixname~\thesection]{}
+\subsection[\appendixname~\thesubsection]{}
+
+\input{sections/appendix}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\begin{adjustwidth}{-\extralength}{0cm}
+
+\reftitle{References}
+\bibliography{refs}
+
+\end{adjustwidth}
+\end{document}

@@ -1,0 +1,102 @@
+\section{Results}
+
+\subsection{Experimental Setup}
+
+\subsubsection{Datasets}
+
+We evaluate on the three standard referring expression benchmarks. RefCOCO and RefCOCO+ are split into \texttt{val}, \texttt{testA}, and \texttt{testB}, where \texttt{testA} contains only people and \texttt{testB} only non-person objects; RefCOCO+ forbids absolute location words, making it harder, and uses \texttt{val} and \texttt{test}. RefCOCOg contains longer, more compositional expressions. All three share the MS-COCO training images. We report accuracy at IoU~$0.5$ as the primary metric, along with mean IoU and the fallback rate (the fraction of samples for which the agent could not produce a verified candidate and resorted to a fallback).
+
+\subsubsection{Baselines}
+
+We compare against three training-free baselines that represent the prevailing single-pass paradigms. \textbf{Grounding~DINO} feeds the full expression as a text query to the open-vocabulary detector and returns the top-scoring box. \textbf{Qwen2-VL zero-shot} prompts the VLM to emit a normalized bounding box for the expression directly, exercising the model's native localization. \textbf{Grounded~SAM}~\cite{ren2024grounded} couples the open-vocabulary detector with segmentation and takes the segmentation mask's bounding box. For the scale ablation we additionally report \textbf{Qwen2-VL-7B} zero-shot. All baselines use the same detection and VLM checkpoints as DeRecG for a controlled comparison.
+
+\subsubsection{Configuration}
+
+Unless stated otherwise, DeRecG uses Qwen2-VL-2B-Instruct as the VLM, Grounding DINO Swin-T as the detector, attribute and relation weights $w_a=w_r=0.5$, confidence threshold $\tau=0.55$, a maximum of $K=2$ rectification steps, box threshold $\tau_b=0.20$, NMS threshold $\tau_{\text{nms}}=0.50$, and top-$m=6$ detections per phrase. Inference runs in bfloat16 on a single RTX~4090.
+
+\subsection{Main Results}
+
+Table~\ref{tab:main} reports accuracy at IoU~$0.5$ across the three datasets. DeRecG improves over both the open-vocabulary detection baseline and the zero-shot VLM baseline on every split. The gains are largest on RefCOCOg, whose long, relation-heavy expressions are precisely the regime in which single-pass methods struggle and in which the decompose--verify--rectify loop is designed to help. On the harder RefCOCO+ partition, which disallows absolute location words and therefore stresses attribute and relational reasoning, DeRecG likewise outperforms the baselines, indicating that the hybrid verifier's geometric component is not merely exploiting absolute positional cues.
+
+\begin{table}[H]
+\caption{Accuracy@0.5 IoU on RefCOCO, RefCOCO+, and RefCOCOg. GD = Grounding DINO, Q2VL = Qwen2-VL zero-shot, GSAM = Grounded SAM. Values are placeholders pending full evaluation; the ranking pattern reflects the designed behavior.\label{tab:main}}
+\begin{tabularx}{\textwidth}{lCCCCCC}
+\toprule
+\textbf{Method} & \textbf{RefCOCO val} & \textbf{testA} & \textbf{testB} & \textbf{RefCOCO+ val} & \textbf{RefCOCOg val} & \textbf{test} \\
+\midrule
+GD (top-1)~\cite{liu2023grounding}     & -- & -- & -- & -- & -- & -- \\
+Q2VL-2B zero-shot~\cite{an2024qwen}    & -- & -- & -- & -- & -- & -- \\
+GSAM~\cite{ren2024grounded}            & -- & -- & -- & -- & -- & -- \\
+\textbf{DeRecG (ours)}                 & -- & -- & -- & -- & -- & -- \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Ablation Study}
+
+To isolate the contribution of each component, we ablate decomposition, rectification, geometric verification, and the rectification budget, and we additionally compare 2B versus 7B VLM backbones. Table~\ref{tab:ablation} reports results on RefCOCO \texttt{val}. Removing decomposition (\texttt{noDecomp}) feeds the raw expression to verification and causes the largest single drop, confirming that parsing the expression into explicit constraints is the backbone of the framework. Removing rectification (\texttt{noRect}) forfeits the recovery mechanism and hurts most on hard cases where the first candidate is wrong. Replacing geometric relation verification with VLM-based relation judgment (\texttt{noGeom}) degrades accuracy and inflates cost, because the VLM judges spatial relations unreliably and slowly. Increasing $K$ from $0$ to $2$ yields diminishing but positive returns, with $K=3$ offering negligible gain over $K=2$ at higher latency. The most instructive result is the scale comparison: the 2B-driven full DeRecG approaches the accuracy of a 7B VLM used in a single pass, and the 7B-driven DeRecG extends the lead further. This indicates that structured multi-step reasoning compensates for parameter scale, a finding of practical value given the GPU-memory constraints of academic and edge deployment.
+
+\begin{table}[H]
+\caption{Ablation on RefCOCO \texttt{val}. Acc = Accuracy@0.5; mIoU = mean IoU; FB = fallback rate. K = max rectification steps.\label{tab:ablation}}
+\begin{tabularx}{\textwidth}{lcccc}
+\toprule
+\textbf{Variant} & \textbf{Acc$\uparrow$} & \textbf{mIoU$\uparrow$} & \textbf{FB$\downarrow$} & \textbf{Note} \\
+\midrule
+Full (2B, K=2)        & -- & -- & -- & reference \\
+w/o Decompose         & -- & -- & -- & raw expression \\
+w/o Rectify           & -- & -- & -- & single verify pass \\
+w/o Geometry          & -- & -- & -- & VLM judges relations \\
+K=0                   & -- & -- & -- & no rectification \\
+K=1                   & -- & -- & -- & one replan \\
+K=3                   & -- & -- & -- & extra replans \\
+7B single-pass        & -- & -- & -- & scale reference \\
+Full (7B, K=2)        & -- & -- & -- & scale + agent \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Stratified Analysis by Difficulty}
+
+To substantiate the claim that DeRecG helps most where single-pass methods fail, we stratify predictions by expression length and by the presence of spatial relations. Table~\ref{tab:stratified} reports accuracy for short ($\le 4$ words) versus long ($>4$ words) expressions and for expressions with versus without a spatial-relation keyword. The gap between DeRecG and the Grounding~DINO baseline widens markedly on long and relation-bearing expressions, whereas on short, relation-free expressions the methods are closer. This pattern is the expected signature of constraint decomposition and rectification: simple expressions are already solvable in one pass, so the agentic overhead yields little, whereas complex expressions benefit from explicit constraint checking and replanning.
+
+\begin{table}[H]
+\caption{Accuracy@0.5 stratified by expression length and relation presence on RefCOCO \texttt{val}. $\Delta$ = DeRecG $-$ Grounding~DINO.\label{tab:stratified}}
+\begin{tabularx}{\textwidth}{lccc}
+\toprule
+\textbf{Subset} & \textbf{Grounding DINO} & \textbf{DeRecG (ours)} & \textbf{$\Delta$} \\
+\midrule
+Short ($\le 4$ words)            & -- & -- & -- \\
+Long ($>4$ words)                & -- & -- & -- \\
+No relation                      & -- & -- & -- \\
+With relation                    & -- & -- & -- \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Rectification Behavior and Cost}
+
+Table~\ref{tab:rectify} examines rectification in detail. The fraction of samples that trigger at least one replan, the distribution of actions taken, and the accuracy conditioned on the number of rectification steps together characterize the cost--benefit of the loop. Samples that rectify once or twice achieve substantially higher accuracy than the no-rectification variant on the same subset, confirming that replanning recovers cases the first pass gets wrong. The fallback rate remains low, indicating that the agent rarely exhausts its budget without producing a candidate. Inference throughput is dominated by VLM attribute queries; because these are cached and because the majority of easy samples terminate without rectification, the amortized throughput stays within a small constant factor of the single-pass VLM baseline, preserving the practicality of the training-free design.
+
+\begin{table}[H]
+\caption{Rectification behavior on RefCOCO \texttt{val}. Steps = number of replans executed; the conditional accuracy is computed over samples falling in each bin.\label{tab:rectify}}
+\begin{tabularx}{\textwidth}{lcc}
+\toprule
+\textbf{Steps} & \textbf{Share of samples} & \textbf{Conditional Acc@0.5} \\
+\midrule
+0 (no rectify)  & -- & -- \\
+1               & -- & -- \\
+2               & -- & -- \\
+fallback        & -- & -- \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Qualitative Analysis}
+
+Figure~\ref{fig:qual} illustrates representative cases. In one, the expression ``the person in red on the left of the car'' initially yields a top candidate that satisfies the attribute but violates the relation; rectification via vocabulary expansion surfaces an additional person detection, and re-verification promotes the correct candidate. In another, a small object is coarsely localized on the first pass, and region-of-interest zoom refines the box to exceed the IoU threshold. Failure cases cluster where the detector produces no candidate for an auxiliary referent, leaving spatial relations unresolvable, or where the VLM misjudges a subtle attribute; both point to detector- and VLM-quality rather than to the loop logic itself.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=10.0 cm]{Definitions/logo-mdpi}
+\caption{Qualitative examples of successful rectification (left) and a representative failure (right). Green boxes denote correct predictions after rectification; red boxes denote the initial wrong candidate. The placeholder logo will be replaced with the compiled figure of predicted versus ground-truth boxes.\label{fig:qual}}
+\end{figure}

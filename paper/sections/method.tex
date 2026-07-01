@@ -1,0 +1,59 @@
+\section{Materials and Methods}
+
+\subsection{Problem Formulation and Overview}
+
+Given an image $I$ and a referring expression $s$, visual grounding seeks a bounding box $b^\star$ that encloses the object described by $s$. We represent a candidate box as $b=(x_1,y_1,x_2,y_2)$ in image coordinates and measure localization quality by intersection over union, $\mathrm{IoU}(b,\hat b)=|b\cap\hat b|\,/\,|b\cup\hat b|$, with a prediction deemed correct when $\mathrm{IoU}\ge 0.5$. DeRecG reframes this objective as constrained satisfaction over a structured representation of $s$. Rather than regressing $b$ in one pass, an agent decomposes $s$ into a constraint graph, generates candidates with a detector tool, verifies them against the graph with a hybrid scorer, and rectifies low-confidence predictions by replanning. The framework is training-free: all parameters come from pre-trained, off-the-shelf models and are used only in inference mode.
+
+\subsection{Constraint Graph Decomposition}
+
+The first stage parses $s$ into a constraint graph $G=(h,\mathcal{A},\mathcal{R})$, where $h$ is the head object to be localized, $\mathcal{A}=\{a_1,\dots,a_p\}$ is a set of visual attributes of $h$ (e.g., color, clothing, state), and $\mathcal{R}=\{r_1,\dots,r_q\}$ is a set of spatial relations linking $h$ to other referents. Each relation $r_j=(\rho_j,t_j)$ comprises a relation type $\rho_j\in\{\textit{left\_of},\textit{right\_of},\textit{above},\textit{below},\textit{between},\textit{inside},\textit{on},\textit{next\_to},\textit{near}\}$ and a target object name $t_j$. The referents appearing as targets are collected as auxiliary objects $\mathcal{O}=\{o_1,\dots,o_m\}$, each of which must also be localized to evaluate its relation to $h$.
+
+The decomposition is performed by a VLM $f_\theta$ through few-shot prompting. A system instruction defines the output schema, and three hand-authored examples illustrate short, attribute-bearing, and relation-bearing expressions. The VLM is asked to emit strict JSON with a \texttt{head} object (name, attributes, relations) and an \texttt{others} list. A robust parser extracts the JSON from fenced or free-form model output and, should parsing fail, falls back to a rule-based routine that infers the head noun from the leftmost content word preceding any relation keyword and scans the expression against a library of spatial-relation patterns. This fallback guarantees that the downstream pipeline always receives a usable graph, which is essential for stable evaluation over thousands of expressions.
+
+\subsection{Candidate Generation via Open-Vocabulary Detection}
+
+With $G$ in hand, the agent invokes an open-vocabulary detector $D$ as a tool. For every object name in $G$ (the head and all auxiliary targets), $D$ is queried with the corresponding phrase and returns scored boxes. We use Grounding DINO~\cite{liu2023grounding} in its Swin-T configuration, which accepts free-form text and detects arbitrary objects without category-specific training. To keep the candidate set compact and diverse, detections per phrase are filtered by a box-confidence threshold $\tau_b$, deduplicated by non-maximum suppression at IoU threshold $\tau_{\text{nms}}$, and truncated to the top-$m$ detections per phrase. Attribute words that form valid standalone phrases are optionally added as additional query phrases to improve recall on the head object. Let $\mathcal{B}_h=\{(b_i,c_i)\}_{i=1}^{k}$ denote the scored candidate boxes for the head object $h$.
+
+\subsection{Hybrid Verification}
+
+The verifier scores each head candidate $b_i$ by how well it satisfies the attribute and relation constraints. The central design choice is to route these two constraint families through different mechanisms, each matched to the modality it handles reliably.
+
+\subsubsection{Attribute Verification by the VLM}
+
+For each attribute $a_j\in\mathcal{A}$, the region around $b_i$ is cropped with a small padding fraction and presented to the VLM as a yes/no question, e.g., ``Is there a $\langle h\rangle$ that is $\langle a_j\rangle$ in this image?'' The VLM returns a score $s_{i,j}^{a}\in[0,1]$ that is $1$ for an affirmative answer, $0$ for a negative one, and $0.5$ when the response is ambiguous. The attribute score of candidate $b_i$ is the mean over attributes,
+\begin{equation}
+S_a(b_i)=\frac{1}{|\mathcal{A}|}\sum_{j=1}^{|\mathcal{A}|} s_{i,j}^{a},
+\end{equation}
+with $S_a(b_i)=0.6$ when $\mathcal{A}$ is empty, reflecting mild prior support for any detected head instance. Cropping focuses the VLM on the relevant region and reduces interference from distractors elsewhere in the image, while yes/no queries exploit the model's relatively reliable binary judgment compared with open-ended description. Attribute scores are cached per (box, attribute) pair to avoid recomputation across rectification iterations.
+
+\subsubsection{Relation Verification by Geometry}
+
+Spatial relations are evaluated deterministically over box geometry rather than by the VLM, because precise left/right/above/below judgments require exact coordinate reasoning that VLMs perform unreliably. For a relation $r_j=(\rho_j,t_j)$, the agent first resolves the target boxes by matching $t_j$ against detected phrases (with substring fallback) and retrieving the corresponding candidates from $\mathcal{B}_{t_j}$. A relation-satisfaction function $\sigma(\rho_j,b_i,b_t)\in[0,1]$ then scores how well the head candidate $b_i$ stands in relation $\rho_j$ to a target box $b_t$. Horizontal and vertical relations compare box centers with a margin proportional to the target extent, so that a head center clearly to the left of a target center yields $1.0$, an aligned configuration yields $0.5$, and the opposite yields $0.0$. Containment, adjacency, and ``on'' relations are defined analogously using IoU ratios and center distances. When multiple target boxes exist, the best satisfaction is taken. The relation score is
+\begin{equation}
+S_r(b_i)=\frac{1}{|\mathcal{R}|}\sum_{j=1}^{|\mathcal{R}|}\max_{b_t\in\mathcal{B}_{t_j}}\sigma(\rho_j,b_i,b_t),
+\end{equation}
+with $S_r(b_i)=0.6$ when $\mathcal{R}$ is empty. The total candidate score combines both terms,
+\begin{equation}
+S(b_i)=w_a\,S_a(b_i)+w_r\,S_r(b_i),
+\end{equation}
+where $w_a$ and $w_r$ are attribute and relation weights summing to one. Candidates are ranked by $S(b_i)$, with the detection confidence breaking ties.
+
+\subsubsection{Confidence Estimation}
+
+To decide whether rectification is warranted, the agent computes a confidence $\kappa$ from the ranked list. When only one candidate exists, $\kappa$ equals its score; otherwise it blends the top score with the margin between the top two candidates, $\kappa = S(b_{(1)})\cdot 0.7 + \min\bigl(S(b_{(1)})-S(b_{(2)})\,;\,0.5\bigr)\cdot 0.6$. A large margin indicates a clear winner and raises confidence even when the absolute score is moderate, whereas a small margin signals ambiguity and triggers rectification. Rectification proceeds only while $\kappa<\tau$, where $\tau$ is a confidence threshold, and is capped at $K$ iterations.
+
+\subsection{Confidence-Driven Rectification}
+
+When verification confidence is insufficient, the agent selects one of three replanning actions and re-runs verification. The action chosen at each step depends on the failure signature of the current top candidate.
+
+\paragraph{Vocabulary expansion.} When no head candidate is produced, or when relation scores are low, the detector is re-queried with synonyms of the head noun (e.g., ``person''$\to$\{man, woman, people, guy\}). New detections are merged into the candidate set after duplicate suppression, broadening recall without discarding earlier evidence. This action directly addresses lexical mismatch between the expression and the detector's training distribution.
+
+\paragraph{Region-of-interest zoom.} When candidates exist but are imprecise, the image is cropped to a padded window around the current top box and re-detected at higher effective resolution. Recovered boxes are mapped back to the original coordinate frame and merged. Zooming is especially useful for small objects that the detector localizes coarsely at full resolution.
+
+\paragraph{Constraint relaxation.} When a specific constraint is the dominant source of low confidence---identified as the attribute or relation with the minimum per-constraint score---that constraint is dropped from the graph and verification is repeated. Relaxation acknowledges that some expressions over-specify or that the detector may systematically miss a referent; by suspending the weakest constraint the agent can still satisfy the remaining, well-supported ones rather than failing outright.
+
+The three actions are applied in a fixed schedule conditioned on the failure mode: vocabulary expansion is favored early (step~0) to enlarge the candidate pool, region-of-interest zoom and relaxation are applied later (steps~1--2) to refine or simplify. After each action, the verifier recomputes scores and confidence, and the loop terminates when $\kappa\ge\tau$ or the step budget $K$ is exhausted. If no candidate ever emerges, the agent falls back to the detector's top box for the head noun, or to the full image as a last resort, and flags the prediction as a fallback so that fallback rate can be reported separately.
+
+\subsection{Implementation and Computational Profile}
+
+The implementation uses a single VLM---Qwen2-VL-2B-Instruct~\cite{an2024qwen}---for both decomposition and attribute verification, so that only one language model is resident in memory. Grounding DINO~\cite{liu2023grounding} (Swin-T) serves as the detector tool. All inference is performed in bfloat16 with flash-attention where available. Under this configuration the VLM occupies approximately 5~GB and the detector approximately 1.5~GB, leaving ample headroom within the 24~GB budget of a single RTX~4090; optional segmentation is omitted by default to preserve speed. Attribute-query caching across rectification steps and batched detection keep the amortized cost of the multi-step loop low, and the absence of any training phase means that method development iterates in minutes rather than hours. Three flags exposed at the configuration level---\texttt{use\_decompose}, \texttt{use\_rectify}, and \texttt{use\_geometry}---enable clean ablation of each component, and a \texttt{use\_7b} flag swaps in Qwen2-VL-7B-Instruct to study the interaction between model scale and agentic augmentation.

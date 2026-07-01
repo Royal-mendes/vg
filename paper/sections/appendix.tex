@@ -1,0 +1,30 @@
+\subsection{Hyperparameters and Reproducibility}
+
+Table~A1 lists the default hyperparameters used in all experiments unless an ablation explicitly varies them. All values are selected on the RefCOCO \texttt{val} split and held fixed across datasets to avoid per-dataset tuning. The framework is deterministic given the VLM's decoding; greedy decoding is used throughout (\texttt{do\_sample=false}) so that results are reproducible from a fixed checkpoint.
+
+\begin{table}[H]
+\caption{Default hyperparameters of DeRecG.\label{tabA1}}
+\begin{tabularx}{\textwidth}{lXc}
+\toprule
+\textbf{Symbol} & \textbf{Description} & \textbf{Value} \\
+\midrule
+$w_a$, $w_r$      & attribute / relation weights        & 0.5, 0.5 \\
+$\tau$            & confidence threshold for rectify    & 0.55 \\
+$K$               & maximum rectification steps         & 2 \\
+$\tau_b$          & detector box threshold              & 0.20 \\
+$\tau_{\text{nms}}$ & NMS IoU threshold                & 0.50 \\
+$m$               & top detections per phrase           & 6 \\
+--                & image crop padding (attribute)      & 0.08 \\
+--                & ROI zoom padding                    & 0.60 \\
+--                & empty-attribute / empty-relation score & 0.6 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Spatial Relation Definitions}
+
+The geometric relation-satisfaction function $\sigma$ is defined as follows. Let $c(b)$ and $w(b), h(b)$ denote the center, width, and height of box $b$. Horizontal relations use a margin $\delta_x = 0.15\,w(b_t)$ around the target center: $\textit{left\_of}$ returns $1.0$ when $c_x(b_i) < c_x(b_t)-\delta_x$, $0.5$ when aligned, and $0.0$ otherwise, with $\textit{right\_of}$ symmetric. Vertical relations ($\textit{above}$, $\textit{below}$) are defined analogously along $y$. $\textit{inside}$ returns $1.0$ when the head is contained in the target beyond an IoU-over-area ratio of $0.6$. $\textit{on}$ combines a vertical $\textit{above}$ relation with proximity of the head bottom to the target top. $\textit{next\_to}$/$\textit{near}$ return $1.0$ when the center distance is below $2.5$ times the target's mean side length. $\textit{between}$ returns $1.0$ when the head center lies strictly between two target centers along either axis. These definitions favor interpretability and low computational cost over optimality; they are sufficient for the axis-aligned scenes that dominate RefCOCO-family benchmarks.
+
+\subsection{Baseline Implementation Details}
+
+The Grounding~DINO baseline queries the detector with the full expression string and returns the top-scoring box after NMS; when no box exceeds $\tau_b$, the head noun is extracted and re-queried. The Qwen2-VL zero-shot baseline prompts the model to emit four normalized coordinates in $[0,1]$ and scales them to image coordinates; malformed outputs are counted as failures. The Grounded~SAM baseline runs Grounding~DINO followed by SAM and reports the bounding box of the highest-scoring mask. All baselines share the DeRecG checkpoints and thresholds for comparability.
